@@ -146,6 +146,9 @@ public sealed class SyncWorker : BackgroundService
     private async Task<bool> RefreshReadinessAsync(CancellationToken ct)
     {
         var auth = await _cli.GetAuthStatusAsync(ct);
+        if (!auth.LoggedIn)
+            _log.LogWarning("Claude auth status: not logged in (method={Method}, error={Error}, claude={Path})",
+                auth.AuthMethod, auth.Error, ClaudeCli.DetectClaudePath(_settings.ClaudePath) ?? "(not found)");
         _status.ClaudeLoggedIn = auth.LoggedIn;
         _status.ClaudeAccount = auth.Account;
         _status.ClaudeLoginExpiresAt = auth.LoginExpiresAt;

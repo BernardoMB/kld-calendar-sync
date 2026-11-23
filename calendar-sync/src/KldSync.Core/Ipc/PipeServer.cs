@@ -74,6 +74,7 @@ public sealed class PipeServer
                 try { resp = await _handler(req, ct); }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    _log.LogError(ex, "Pipe request {Type} failed", req.Type);
                     resp = new PipeMessage { Ok = false, Error = ex.Message };
                 }
                 resp.Type = MessageTypes.Response;

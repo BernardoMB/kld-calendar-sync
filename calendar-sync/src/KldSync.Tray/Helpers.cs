@@ -58,19 +58,33 @@ internal static class Helpers
     /// <summary>Interactive login in a VISIBLE console (the CLI may ask to paste a code). Returns when the console closes.</summary>
     public static async Task RunClaudeLoginAsync(string claude)
     {
-        // Run via cmd so the window stays open with a message if something goes wrong.
+        // A small script in a visible console: cmd's own quoting rules make a one-line `cmd /c` fragile.
+        Directory.CreateDirectory(AppPaths.ClaudeWorkDir);
+        var script = Path.Combine(Path.GetTempPath(), "kld-claude-login.cmd");
+        File.WriteAllText(script, string.Join("\r\n",
+            "@echo off",
+            "title Claude login - KLD Calendar Sync",
+            "echo Log in to Claude with your Pro subscription.",
+            "echo Approve the login in the browser. If the browser shows a code, paste it here and press Enter.",
+            "echo.",
+            $"\"{claude}\" auth login --claudeai",
+            "echo.",
+            $"\"{claude}\" auth status",
+            "echo.",
+            "echo You can close this window (it closes by itself in 10 seconds).",
+            "timeout /t 10 >nul",
+            ""));
         var psi = new ProcessStartInfo("cmd.exe")
         {
             UseShellExecute = false,
             CreateNoWindow = false,
             WorkingDirectory = AppPaths.ClaudeWorkDir,
+            Arguments = $"/c \"\"{script}\"\"",
         };
-        Directory.CreateDirectory(AppPaths.ClaudeWorkDir);
-        psi.ArgumentList.Add("/c");
-        psi.ArgumentList.Add($"title Claude login - KLD Calendar Sync && echo Approve the login in your browser. If the browser shows a code, paste it here and press Enter. && echo. && \"{claude}\" auth login --claudeai && echo. && echo Login finished. This window closes in 5 seconds. && timeout /t 5 >nul");
         ClaudeCli.ApplyEnvironment(psi);
         using var p = Process.Start(psi)!;
         await p.WaitForExitAsync();
+        try { File.Delete(script); } catch (IOException) { }
     }
 
     public static async Task<ClaudeAuthStatus> ClaudeStatusAsync(string claude)

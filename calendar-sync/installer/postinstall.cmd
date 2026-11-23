@@ -11,7 +11,12 @@ if not exist "%DATA%\claude" mkdir "%DATA%\claude"
 if not exist "%DATA%\work" mkdir "%DATA%\work"
 
 rem Data folder: SYSTEM + Administrators full control, the installing user Modify. Nobody else.
-icacls "%DATA%" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *%SID%:(OI)(CI)M /T /C /Q
+rem Protect the folder itself (inheritable ACEs only on the folder), then make everything below inherit from it.
+rem (Do NOT use /inheritance:r with /T: files that only had inherited ACEs would end up with an empty ACL.)
+icacls "%DATA%" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *%SID%:(OI)(CI)M /C /Q
+rem Files left with a broken/empty ACL can only be reset by their owner: take ownership (Administrators) first.
+takeown /F "%DATA%" /R /A /D Y >nul 2>&1
+icacls "%DATA%\*" /reset /T /C /Q
 
 rem Service: delayed auto-start; restart on crash (60 s, 60 s, 5 min; reset after 1 day).
 rem failureflag 0 = recovery only on a crash, so a clean self-stop (tray Exit) is not restarted.

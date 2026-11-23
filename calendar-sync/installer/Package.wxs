@@ -13,7 +13,7 @@
            Language="1033">
 
     <SummaryInformation Description="KLD Calendar Sync - Microsoft 365 to Google Calendar" Manufacturer="Personal" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of KLD Calendar Sync is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of KLD Calendar Sync is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="kld.ico" SourceFile="$(AssetsDir)\kld.ico" />
