@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="KLD Calendar Sync"
+           Manufacturer="Personal"
+           Version="$(ProductVersion)"
+           ProductCode="$(ProductCode)"
+           UpgradeCode="{6B2E3C7A-41D5-4F0B-9E2A-7C5D1A8F3B21}"
+           Scope="perMachine"
+           Compressed="yes"
+           Language="1033">
+
+    <SummaryInformation Description="KLD Calendar Sync - Microsoft 365 to Google Calendar" Manufacturer="Personal" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of KLD Calendar Sync is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="kld.ico" SourceFile="$(AssetsDir)\kld.ico" />
+    <Property Id="ARPPRODUCTICON" Value="kld.ico" />
+    <Property Id="ARPCOMMENTS" Value="Syncs the corporate Microsoft 365 calendar into the personal Google calendar KLD." />
+
+    <!-- Where the data folder lives; read back at uninstall so RemoveFolderEx can delete it. -->
+    <Property Id="KLDDATADIR">
+      <RegistrySearch Id="KldDataDirSearch" Root="HKLM" Key="Software\KldCalendarSync" Name="DataDir" Type="raw" Bitness="always64" />
+    </Property>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="KLD Calendar Sync">
+        <Directory Id="ServiceDir" Name="service" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="KldCalendarSync" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="StartMenuDir" Name="KLD Calendar Sync" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="KLD Calendar Sync" Level="1">
+      <ComponentGroupRef Id="ServiceFiles" />
+      <ComponentRef Id="ServiceExe" />
+      <ComponentRef Id="TrayExe" />
+      <ComponentRef Id="RunKey" />
+      <ComponentRef Id="DataDir" />
+      <ComponentRef Id="GoogleCreds" />
+      <ComponentRef Id="Scripts" />
+      <ComponentRef Id="UninstallCmdComp" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+
+    <!-- Self-contained service publish output (harvested at build time), minus the exe that carries ServiceInstall. -->
+    <ComponentGroup Id="ServiceFiles" Directory="ServiceDir">
+      <Files Include="$(PublishRoot)\service\**">
+        <Exclude Files="$(PublishRoot)\service\KldSync.Service.exe" />
+      </Files>
+    </ComponentGroup>
+
+    <Component Id="ServiceExe" Directory="ServiceDir">
+      <File Id="ServiceExe" Source="$(PublishRoot)\service\KldSync.Service.exe" KeyPath="yes" />
+      <ServiceInstall Id="KldService"
+                      Name="KldCalendarSync"
+                      DisplayName="KLD Calendar Sync"
+                      Description="Copies the corporate Microsoft 365 calendar (via Claude's Microsoft 365 connector) into the personal Google calendar KLD every 30 minutes."
+                      Type="ownProcess" Start="auto" Account="LocalSystem" ErrorControl="normal" Vital="yes" />
+      <ServiceControl Id="KldServiceControl" Name="KldCalendarSync" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+    </Component>
+
+    <Component Id="TrayExe" Directory="INSTALLFOLDER">
+      <File Id="TrayExe" Source="$(PublishRoot)\tray\KldSync.Tray.exe" KeyPath="yes" />
+    </Component>
+
+    <Component Id="RunKey" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="KLD Calendar Sync"
+                     Type="string" Value="&quot;[#TrayExe]&quot;" KeyPath="yes" />
+    </Component>
+
+    <!-- %ProgramData%\KldCalendarSync (settings, logs, state.db, tokens, Claude config dir) is deleted on uninstall,
+         but not when a newer version replaces this one (major upgrade). -->
+    <Component Id="DataDir" Directory="DATAFOLDER">
+      <RegistryValue Root="HKLM" Key="Software\KldCalendarSync" Name="DataDir" Type="string" Value="[DATAFOLDER]" KeyPath="yes" />
+      <util:RemoveFolderEx On="uninstall" Property="KLDDATADIR" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <RemoveFolder Id="RemoveDataFolder" On="uninstall" />
+    </Component>
+
+    <Component Id="GoogleCreds" Directory="DATAFOLDER">
+      <File Id="GoogleCreds" Source="$(CredsFile)" Name="google_credentials.json" KeyPath="yes" />
+    </Component>
+
+    <Component Id="Scripts" Directory="INSTALLFOLDER">
+      <File Id="PostInstallCmd" Source="postinstall.cmd" KeyPath="yes" />
+    </Component>
+    <Component Id="UninstallCmdComp" Directory="INSTALLFOLDER">
+      <File Id="UninstallCmd" Source="$(GeneratedDir)\uninstall.cmd" Name="uninstall.cmd" KeyPath="yes" />
+    </Component>
+
+    <Component Id="Shortcuts" Directory="StartMenuDir">
+      <Shortcut Id="TrayShortcut" Name="KLD Calendar Sync" Target="[#TrayExe]" WorkingDirectory="INSTALLFOLDER" Icon="kld.ico" />
+      <Shortcut Id="UninstallShortcut" Name="Uninstall KLD Calendar Sync" Target="[System64Folder]msiexec.exe" Arguments="/x [ProductCode]" Icon="kld.ico" />
+      <RemoveFolder Id="RemoveStartMenuDir" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="Software\KldCalendarSync" Name="Shortcuts" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- Post-install: data folder ACL, delayed start, recovery, failureflag, and start/stop rights for the installing user. -->
+    <SetProperty Id="KldPostInstall" Sequence="execute" Before="KldPostInstall"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;&quot;[#PostInstallCmd]&quot; [UserSID]&quot;" />
+    <CustomAction Id="KldPostInstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- Uninstall: close the tray in every session before files are removed. -->
+    <SetProperty Id="KldKillTray" Sequence="execute" Before="KldKillTray"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c &quot;[System64Folder]taskkill.exe /F /IM KldSync.Tray.exe &amp; exit /b 0&quot;" />
+    <CustomAction Id="KldKillTray" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="KldKillTray" Before="StopServices" Condition="REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="KldPostInstall" After="InstallServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+
+    <!-- UI: welcome/licence, progress, and a "Launch KLD Calendar Sync" checkbox on the last page. -->
+    <WixVariable Id="WixUILicenseRtf" Value="license.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch KLD Calendar Sync" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#TrayExe]" />
+    <CustomAction Id="LaunchTray" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Impersonate="yes" />
+    <UI>
+      <ui:WixUI Id="WixUI_Minimal" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchTray"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>

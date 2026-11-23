@@ -1,0 +1,24 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!-- Built by build.ps1 after `dotnet publish` of the service (folder) and tray (single file). -->
+  <PropertyGroup>
+    <OutputName>KldCalendarSync</OutputName>
+    <OutputType>Package</OutputType>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <!-- ICE38/43/57: per-machine Start Menu shortcuts in a perMachine package are flagged as per-user (false positive). ICE60/69: harmless. -->
+    <SuppressIces>ICE38;ICE43;ICE57;ICE60;ICE61;ICE69</SuppressIces>
+    <PublishRoot Condition="'$(PublishRoot)' == ''">$(MSBuildThisFileDirectory)..\artifacts\publish</PublishRoot>
+    <CredsFile Condition="'$(CredsFile)' == ''">$(MSBuildThisFileDirectory)..\..\google_credentials.json</CredsFile>
+    <ProductCode Condition="'$(ProductCode)' == ''">*</ProductCode>
+    <DefineConstants>ProductVersion=$(KldVersion);PublishRoot=$(PublishRoot);CredsFile=$(CredsFile);ProductCode=$(ProductCode);AssetsDir=$(MSBuildThisFileDirectory)..\assets;GeneratedDir=$(MSBuildThisFileDirectory)..\artifacts\generated</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+  <Target Name="KldCheckInputs" BeforeTargets="Build;CoreCompile">
+    <Error Condition="!Exists('$(CredsFile)')" Text="google_credentials.json not found at $(CredsFile). Put the Google OAuth 'installed' client JSON in the repo root before building the MSI." />
+    <Error Condition="!Exists('$(PublishRoot)\service\KldSync.Service.exe')" Text="Service not published to $(PublishRoot)\service. Run build.ps1." />
+    <Error Condition="!Exists('$(PublishRoot)\tray\KldSync.Tray.exe')" Text="Tray not published to $(PublishRoot)\tray. Run build.ps1." />
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)..\artifacts\generated\uninstall.cmd')" Text="uninstall.cmd not generated. Run build.ps1." />
+  </Target>
+</Project>
