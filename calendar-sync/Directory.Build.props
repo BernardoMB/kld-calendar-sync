@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <!-- Single source of truth for the product version (also stamped into the MSI). -->
+    <KldVersion>1.0.0</KldVersion>
+    <Version>$(KldVersion)</Version>
+    <AssemblyVersion>$(KldVersion).0</AssemblyVersion>
+    <FileVersion>$(KldVersion).0</FileVersion>
+    <Company>Personal</Company>
+    <Product>KLD Calendar Sync</Product>
+    <Copyright>Personal use</Copyright>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>
