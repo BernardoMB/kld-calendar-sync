@@ -1,0 +1,16 @@
+# Secrets - never commit
+google_credentials.json
+*token*.json
+*.credentials.json
+.credentials.json
+
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+calendar-sync/KldCalendarSync.msi
+*.log
+.vs/
+*.user
+TestResults/
