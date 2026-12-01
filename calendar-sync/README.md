@@ -58,6 +58,22 @@ The tray opens the wizard on first start. The service does nothing ("Not configu
 *Sync now* · *Settings…* · *Open log folder* · *Pause/Resume* · **Exit**. The tooltip shows the state and the last sync time and counts.
 **Exit** stops the service (it stops itself on request) and closes the tray. At the next logon the tray starts the service again and resumes.
 
+## Problem alerts
+
+When something needs your attention, a small card appears in the **bottom-right corner of the desktop** and stays there, always on top, without taking focus. It has two buttons: **Go to Settings** (to re-authenticate or fix the issue) and **Dismiss**. At the same time the tray icon gets a **red dot**, and the tooltip and Settings → Status show the problem.
+
+| Problem | Typical fix (in Settings) |
+|---|---|
+| Microsoft 365 connector not reachable (connector missing/unauthorized in Claude, or the `get_me` check failed) | *Change Microsoft account* / *Check Microsoft 365* |
+| Google Calendar not reachable, or Google authorization expired/revoked (`invalid_grant`) | *Re-authorize Google* |
+| Claude logged out, or Claude reported an auth/usage-limit error | *Change Claude account* (usage limits clear by themselves) |
+| A sync failed for any other reason (incomplete fetch, Google write errors…), no Google changes were made | *Sync now* to retry; check the log |
+| The sync service is not running for more than 60 s (the tray also tries to restart it every 30 s) | *Start service* |
+
+- The card disappears by itself as soon as the problem is fixed (the next good sync or a successful check).
+- **Dismiss** hides it for that problem. It comes back if a *different* problem appears, if the same problem is fixed and happens again, or after **4 hours** if it is still not fixed. The red dot on the tray icon stays until the problem is fixed.
+- Skipping a cycle because the Pro usage window is above 85 % is not a problem and shows no alert.
+
 ## Settings
 
 - Google target calendar name (default `KLD`, created if missing), sync interval (5–1440 min, default 30), *Include meeting details (Teams link) in description* (default **off**), path to `claude.exe`.
