@@ -17,3 +17,9 @@ TestResults/
 calendar-sync/artifacts/
 calendar-sync/installer/bin/
 calendar-sync/installer/obj/
+
+# Private machine/account values (see local.env.example)
+local.env
+*.env
+!local.env.example
+.private/
