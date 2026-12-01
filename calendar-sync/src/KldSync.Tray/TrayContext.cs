@@ -14,6 +14,12 @@ internal sealed class TrayContext : ApplicationContext
     public event Action<ServiceStatus>? StatusUpdated;
 
     private long _lastAlertSeq = -1;
+    private static readonly TimeSpan ServiceDownGrace = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ReminderAfter = TimeSpan.FromHours(4);
+    private readonly AlertWindow _alert = new();
+    private string? _dismissedCode;
+    private DateTime _dismissedAtUtc;
+    private DateTime? _disconnectedSince;
     private SettingsForm? _settings;
     private WizardForm? _wizard;
     private bool _exiting;
@@ -51,7 +57,9 @@ internal sealed class TrayContext : ApplicationContext
         Pipe.Disconnected += () => _ui.Post(_ => { if (!_exiting) ApplyDisconnected(); }, null);
 
         _poll = new System.Windows.Forms.Timer { Interval = 30_000 };
-        _poll.Tick += async (_, _) => await RefreshAsync();
+        _poll.Tick += async (_, _) => await PollAsync();
+        _alert.SettingsClicked += ShowSettings;
+        _alert.DismissClicked += DismissAlert;
         _poll.Start();
 
         _ = StartupAsync(showWizard);
@@ -69,6 +77,19 @@ internal sealed class TrayContext : ApplicationContext
 
         var settings = AppSettings.Load();
         if (forceWizard || !settings.WizardCompleted) ShowWizard();
+    }
+
+    /// <summary>Every 30 s: refresh status; if the service is unreachable, try to start it (Exit closes the tray too, so it's never wanted stopped).</summary>
+    private async Task PollAsync()
+    {
+        if (_exiting) return;
+        await RefreshAsync();
+        if (Status is not null && Pipe.IsConnected) return;
+        if (Helpers.ServiceStatus() is System.ServiceProcess.ServiceControllerStatus.Stopped)
+        {
+            var err = await Helpers.EnsureServiceRunningAsync();
+            if (err is null) await RefreshAsync();
+        }
     }
 
     public async Task RefreshAsync()
@@ -111,18 +132,17 @@ internal sealed class TrayContext : ApplicationContext
         Status = s;
         var last = s.LastSyncUtc is null ? "never" : $"{Helpers.Ago(s.LastSyncUtc)} {(s.LastSyncOk == true ? "OK" : "failed")}";
         var counts = s.LastCounts is { } c ? $" +{c.Created} ~{c.Updated} -{c.Deleted} ={c.Unchanged}" : "";
-        var tip = $"KLD Calendar Sync — {s.State}\nLast sync: {last}{counts}";
-        _icon.Text = tip.Length > 127 ? tip[..127] : tip;
+        var problem = s.ProblemCode is null ? "" : "\n⚠ " + (s.ProblemText ?? s.ProblemCode);
+        var tip = $"KLD Calendar Sync — {s.State}\nLast sync: {last}{counts}{problem}";
+        _icon.Text = tip.Length > 127 ? tip[..126] + "…" : tip;
         _statusItem.Text = $"{s.State}: {Trim(s.Message, 60)}";
         _pause.Text = s.State == ServiceState.Paused ? "Resume" : "Pause";
         _syncNow.Enabled = s.State != ServiceState.Syncing;
 
-        if (_lastAlertSeq < 0) _lastAlertSeq = s.AlertSeq - (s.Alert is null ? 0 : 1);
-        if (s.AlertSeq > _lastAlertSeq && s.Alert is not null)
-        {
-            _lastAlertSeq = s.AlertSeq;
-            _icon.ShowBalloonTip(10000, "KLD Calendar Sync", s.Alert, ToolTipIcon.Warning);
-        }
+        // The persistent alert window replaces the one-shot balloons for problems.
+        _lastAlertSeq = s.AlertSeq;
+        _disconnectedSince = null;
+        EvaluateProblem(s.ProblemCode, s.ProblemText, s.ProblemSinceUtc);
         StatusUpdated?.Invoke(s);
     }
 
@@ -131,6 +151,66 @@ internal sealed class TrayContext : ApplicationContext
         _icon.Text = "KLD Calendar Sync — service not running";
         _statusItem.Text = "Service not running";
         _pause.Text = "Resume";
+        if (_exiting) return;
+        _disconnectedSince ??= DateTime.UtcNow;
+        // Grace period: the service is briefly unreachable during restarts and upgrades.
+        if (DateTime.UtcNow - _disconnectedSince.Value >= ServiceDownGrace)
+            EvaluateProblem(ProblemCodes.ServiceDown,
+                "The sync service is not running, so your calendar is not being synced. The tray tries to restart it every 30 seconds.",
+                _disconnectedSince);
+    }
+
+    /// <summary>
+    /// One persistent alert per problem. Dismiss hides it until the problem changes, is fixed and comes back,
+    /// or <see cref="ReminderAfter"/> passes while it is still unresolved. The tray icon keeps a red dot meanwhile.
+    /// </summary>
+    private void EvaluateProblem(string? code, string? text, DateTime? sinceUtc)
+    {
+        if (code is null)
+        {
+            _dismissedCode = null;
+            _icon.Icon = Helpers.AppIcon;
+            _alert.HideProblem();
+            return;
+        }
+        _icon.Icon = ProblemIcon;
+        if (AlertPolicy.Decide(code, _dismissedCode, _dismissedAtUtc, DateTime.UtcNow, ReminderAfter) == AlertAction.Hide)
+        {
+            _alert.HideProblem();
+            return;
+        }
+        _alert.ShowProblem(code, text ?? code, sinceUtc);
+    }
+
+    private void DismissAlert()
+    {
+        _dismissedCode = _alert.ShownCode;
+        _dismissedAtUtc = DateTime.UtcNow;
+        _alert.HideProblem();
+    }
+
+    private static Icon? _problemIcon;
+    /// <summary>The app icon with a red dot: visible in the notification area while a problem is unresolved.</summary>
+    private static Icon ProblemIcon
+    {
+        get
+        {
+            if (_problemIcon is not null) return _problemIcon;
+            var size = SystemInformation.SmallIconSize.Width;
+            using var bmp = new Bitmap(size, size);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.DrawIcon(new Icon(Helpers.AppIcon, size, size), new Rectangle(0, 0, size, size));
+                var d = size * 9 / 16;
+                using var white = new SolidBrush(Color.White);
+                using var red = new SolidBrush(Color.FromArgb(209, 52, 56));
+                g.FillEllipse(white, size - d - 1, size - d - 1, d + 1, d + 1);
+                g.FillEllipse(red, size - d, size - d, d - 1, d - 1);
+            }
+            _problemIcon = Icon.FromHandle(bmp.GetHicon());
+            return _problemIcon;
+        }
     }
 
     private static string Trim(string s, int n) => s.Length > n ? s[..n] + "…" : s;
@@ -154,6 +234,7 @@ internal sealed class TrayContext : ApplicationContext
         _exiting = true;
         await SendAsync(MessageTypes.Shutdown, quiet: true, timeout: TimeSpan.FromSeconds(5));
         _poll.Stop();
+        _alert.HideProblem();
         _icon.Visible = false;
         Pipe.Dispose();
         ExitThread();

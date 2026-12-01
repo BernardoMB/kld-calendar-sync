@@ -69,6 +69,12 @@ internal sealed class SettingsForm : Form
         var statusButtons = new FlowLayoutPanel { AutoSize = true };
         statusButtons.Controls.Add(Action("Refresh", async b => { await _tray.SendAsync(MessageTypes.CheckClaude, quiet: true, timeout: TimeSpan.FromSeconds(90)); await _tray.SendAsync(MessageTypes.CheckGoogle, quiet: true); }));
         statusButtons.Controls.Add(Action("Sync now", async b => await _tray.SendAsync(MessageTypes.SyncNow)));
+        statusButtons.Controls.Add(Action("Start service", async b =>
+        {
+            var err = await Helpers.EnsureServiceRunningAsync();
+            if (err is not null) MessageBox.Show(this, "Could not start the service: " + err, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            await _tray.RefreshAsync();
+        }));
         statusButtons.Controls.Add(Action("Open log folder", b => { Helpers.OpenFolder(AppPaths.LogDir); return Task.CompletedTask; }));
         statusPanel.Controls.Add(statusButtons);
         root.Controls.Add(Group("Status", statusPanel));
@@ -123,7 +129,10 @@ internal sealed class SettingsForm : Form
     {
         var inv = CultureInfo.CurrentCulture;
         string YesNo(bool? b) => b switch { true => "yes", false => "no", null => "unknown" };
-        var lines = new List<string>
+        var lines = new List<string>();
+        if (s.ProblemCode is not null)
+            lines.Add($"⚠ PROBLEM:      {s.ProblemText ?? s.ProblemCode}");
+        lines.AddRange(new[]
         {
             $"Service:        {s.State} — {s.Message}",
             $"Claude:         logged in {YesNo(s.ClaudeLoggedIn)}{(s.ClaudeAccount is null ? "" : " as " + s.ClaudeAccount)}" +
@@ -131,7 +140,7 @@ internal sealed class SettingsForm : Form
             $"M365 MCP:       reachable {YesNo(s.M365Reachable)}{(s.M365Account is null ? "" : " — " + s.M365Account)}",
             $"Google:         reachable {YesNo(s.GoogleReachable)}{(s.GoogleError is null ? "" : " — " + s.GoogleError)}",
             $"Last sync:      {Helpers.Ago(s.LastSyncUtc)} {(s.LastSyncOk switch { true => "OK", false => "FAILED", _ => "" })} {s.LastResult}",
-        };
+        });
         if (s.LastCounts is { } c)
             lines.Add($"Counts:         created {c.Created}, updated {c.Updated}, deleted {c.Deleted}, unchanged {c.Unchanged} (source {c.SourceEvents})");
         lines.Add($"Next sync:      {(s.NextSyncUtc is { } n ? n.ToLocalTime().ToString("HH:mm", inv) : "—")}");
