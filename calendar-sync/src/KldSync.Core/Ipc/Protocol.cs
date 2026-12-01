@@ -44,6 +44,19 @@ public sealed class PipeMessage
     }
 }
 
+public static class ProblemCodes
+{
+    public const string ClaudeLoggedOut = "claude-logged-out";
+    public const string ClaudeAuthOrQuota = "claude-auth-or-quota";
+    public const string M365Unreachable = "m365-unreachable";
+    public const string GoogleAuth = "google-auth";
+    public const string GoogleUnreachable = "google-unreachable";
+    public const string SyncFailed = "sync-failed";
+    public const string NotConfigured = "not-configured";
+    /// <summary>Set by the tray (not the service) when the service can't be reached.</summary>
+    public const string ServiceDown = "service-down";
+}
+
 public enum ServiceState { Starting, NotConfigured, Idle, Syncing, Paused, BackingOff, Error }
 
 public sealed class SyncCounts
@@ -78,6 +91,14 @@ public sealed class ServiceStatus
     public long? LastTokens { get; set; }
     public double? LastCostUsd { get; set; }
     public int? LastLlmCalls { get; set; }
+
+    /// <summary>
+    /// Current problem that needs the user's attention, or null when healthy. Stable code per kind of problem
+    /// (see <see cref="ProblemCodes"/>) so the tray can show one persistent alert and remember a dismissal.
+    /// </summary>
+    public string? ProblemCode { get; set; }
+    public string? ProblemText { get; set; }
+    public DateTime? ProblemSinceUtc { get; set; }
 
     /// <summary>One-shot notification the tray shows as a balloon (the service sets it once per distinct problem).</summary>
     public string? Alert { get; set; }

@@ -160,10 +160,23 @@ public sealed class SyncWorker : BackgroundService
         if (!auth.LoggedIn) missing.Add("Claude login");
         if (!m365Ok) missing.Add("Microsoft 365 check");
         if (!googleOk) missing.Add("Google authorization");
-        if (missing.Count == 0) return true;
+        if (missing.Count == 0)
+        {
+            if (_status.ProblemCode is ProblemCodes.ClaudeLoggedOut or ProblemCodes.NotConfigured) ClearProblem();
+            return true;
+        }
 
         SetState(ServiceState.NotConfigured, "Not configured: " + string.Join(", ", missing));
-        if (!auth.LoggedIn && _settings.WizardCompleted) RaiseAlert("Claude is logged out. Open Settings → Change Claude account to log in again.");
+        if (_settings.WizardCompleted)
+        {
+            if (!auth.LoggedIn)
+            {
+                SetProblem(ProblemCodes.ClaudeLoggedOut, "Claude is logged out" + (auth.Error is null ? "" : " (" + auth.Error + ")") +". Open Settings → Change Claude account to log in again.");
+                RaiseAlert("Claude is logged out. Open Settings → Change Claude account to log in again.");
+            }
+            else if (!googleOk) SetProblem(ProblemCodes.GoogleAuth, "Google is not authorized. Open Settings → Re-authorize Google.");
+            else if (!m365Ok) SetProblem(ProblemCodes.M365Unreachable, "The Microsoft 365 connector has not been verified. Open Settings → Check Microsoft 365.");
+        }
         return false;
     }
 
@@ -197,6 +210,7 @@ public sealed class SyncWorker : BackgroundService
                     _status.M365Reachable = true;
                     _status.GoogleReachable = o.Kind == OutcomeKind.Synced || _status.GoogleReachable != false ? true : _status.GoogleReachable;
                     _state.Set("m365Ok", "1");
+                    ClearProblem();
                     _nextSyncUtc = DateTime.UtcNow + interval;
                     SetState(ServiceState.Idle, o.Message);
                     break;
@@ -213,11 +227,13 @@ public sealed class SyncWorker : BackgroundService
                     if (o.Failure == FetchFailure.ConnectorUnavailable)
                     {
                         _status.M365Reachable = false;
+                        SetProblem(ProblemCodes.M365Unreachable, "Microsoft 365 is not reachable through Claude: " + o.Message);
                         RaiseAlert("Microsoft 365 connector is not available in Claude. Open Settings → Change Microsoft account.");
                     }
                     else
                     {
                         RaiseAlert("Claude reported an auth or usage-limit problem: " + o.Message);
+                        SetProblem(ProblemCodes.ClaudeAuthOrQuota, "Claude reported an auth or usage-limit problem: " + o.Message);
                     }
                     SetState(ServiceState.BackingOff, $"{o.Message} (retry in {backoff.TotalMinutes:0} min)");
                     break;
@@ -226,12 +242,21 @@ public sealed class SyncWorker : BackgroundService
                     _status.GoogleReachable = false;
                     _nextSyncUtc = DateTime.UtcNow + interval;
                     RaiseAlert("Re-authorize Google: the Google token expired or was revoked. Open Settings → Re-authorize Google.");
+                    SetProblem(ProblemCodes.GoogleAuth, "Google authorization expired or was revoked. Open Settings → Re-authorize Google.");
                     SetState(ServiceState.Error, o.Message);
                     break;
 
                 default:
                     _nextSyncUtc = DateTime.UtcNow + interval;
-                    if (o.Kind == OutcomeKind.GoogleFailed) _status.GoogleReachable = false;
+                    if (o.Kind == OutcomeKind.GoogleFailed)
+                    {
+                        _status.GoogleReachable = false;
+                        SetProblem(ProblemCodes.GoogleUnreachable, "Google Calendar is not reachable: " + o.Message);
+                    }
+                    else
+                    {
+                        SetProblem(ProblemCodes.SyncFailed, "The last sync failed (no changes were made): " + o.Message);
+                    }
                     SetState(ServiceState.Error, o.Message);
                     break;
             }
@@ -239,6 +264,23 @@ public sealed class SyncWorker : BackgroundService
             Push();
         }
         finally { _cycleLock.Release(); }
+    }
+
+    private void SetProblem(string code, string text)
+    {
+        if (_status.ProblemCode != code) _status.ProblemSinceUtc = DateTime.UtcNow;
+        _status.ProblemCode = code;
+        _status.ProblemText = text;
+        _log.LogWarning("Problem [{Code}]: {Text}", code, text);
+    }
+
+    private void ClearProblem()
+    {
+        if (_status.ProblemCode is null) return;
+        _log.LogInformation("Problem [{Code}] resolved", _status.ProblemCode);
+        _status.ProblemCode = null;
+        _status.ProblemText = null;
+        _status.ProblemSinceUtc = null;
     }
 
     private void RaiseAlert(string text)
@@ -318,6 +360,8 @@ public sealed class SyncWorker : BackgroundService
                     _state.Set("m365Ok", ok ? "1" : "0");
                     _state.Set("m365Account", account);
                     _log.LogInformation("get_me check: ok={Ok} account={Account} error={Error}", ok, account, error);
+                    if (ok && _status.ProblemCode == ProblemCodes.M365Unreachable) ClearProblem();
+                    if (!ok) SetProblem(ProblemCodes.M365Unreachable, "Microsoft 365 is not reachable through Claude: " + error);
                     if (ok) await RefreshReadinessAsync(ct);
                     Push();
                     return new PipeMessage { Ok = ok, Error = error, Text = account, Status = _status.Clone() };
@@ -334,6 +378,7 @@ public sealed class SyncWorker : BackgroundService
                     var first = await gw.PingAsync(ct);
                     _status.GoogleReachable = true;
                     _status.GoogleError = null;
+                    if (_status.ProblemCode is ProblemCodes.GoogleAuth or ProblemCodes.GoogleUnreachable) ClearProblem();
                     Push();
                     return new PipeMessage { Text = first, Status = _status.Clone() };
                 }
@@ -341,6 +386,8 @@ public sealed class SyncWorker : BackgroundService
                 {
                     _status.GoogleReachable = false;
                     _status.GoogleError = GoogleAuth.IsInvalidGrant(ex) ? "invalid_grant (re-authorize Google)" : ex.Message;
+                    if (GoogleAuth.IsInvalidGrant(ex)) SetProblem(ProblemCodes.GoogleAuth, "Google authorization expired or was revoked. Open Settings → Re-authorize Google.");
+                    else SetProblem(ProblemCodes.GoogleUnreachable, "Google Calendar is not reachable: " + ex.Message);
                     Push();
                     return new PipeMessage { Ok = false, Error = _status.GoogleError, Status = _status.Clone() };
                 }

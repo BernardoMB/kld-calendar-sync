@@ -17,7 +17,26 @@ cd calendar-sync
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-This restores, builds, runs the tests, publishes both apps (self-contained win-x64), builds the WiX v5 MSI and copies it to `calendar-sync\KldCalendarSync.msi`. The build fails with a clear message if `google_credentials.json` is missing.
+This restores, builds, runs the tests, publishes both apps (self-contained win-x64), builds the WiX v5 MSI and copies it to `calendar-sync\KldCalendarSync.msi`. The build fails with a clear message if `google_credentials.json` is missing. Add `-SkipTests` to skip the tests.
+
+### Building on another machine (fresh clone)
+
+1. **Install the .NET 11 SDK.** It's the only tool you need. WiX is pulled in as a NuGet package (`WixToolset.Sdk/5.0.2`) during the build, so there's nothing to install for it. The first build needs internet access to download packages.
+2. **Clone the repo:**
+   ```powershell
+   git clone <your-repo-url> kld-calendar-sync
+   ```
+3. **Copy `google_credentials.json` into the repo root** (`kld-calendar-sync\google_credentials.json`, next to the `calendar-sync` folder, not inside it). It's git-ignored, so the clone doesn't include it. Copy it from a machine that has it, over a private channel (USB stick, personal cloud drive). Never commit it.
+4. **Build:**
+   ```powershell
+   cd kld-calendar-sync\calendar-sync
+   ```
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+   ```
+5. The MSI is at `calendar-sync\KldCalendarSync.msi`. It's git-ignored too. **Keep it private: it contains the Google OAuth client secret.** Then follow [Install](#install).
+
+To install on another machine without building, copy just `KldCalendarSync.msi` there. It's self-contained, so that machine needs no .NET.
 
 ## Install
 
