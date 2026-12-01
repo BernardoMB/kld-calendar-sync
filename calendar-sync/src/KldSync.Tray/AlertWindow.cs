@@ -79,7 +79,10 @@ internal sealed class AlertWindow : Form
         buttons.Controls.Add(_dismiss);
         buttons.Controls.Add(_settings);
 
-        var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty, MinimumSize = new Size(340, 0) };
+        // Padding only applies to docked children, so place the content explicitly right of the accent bar.
+        var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty, MinimumSize = new Size(340, 0), Location = new Point(16, 10) };
+        ResizeRedraw = true;
+        DoubleBuffered = true;
         layout.Controls.Add(header);
         layout.Controls.Add(_text);
         layout.Controls.Add(_since);
